@@ -53,3 +53,63 @@ async def search(conn: AsyncConnection, query: str, limit: int) -> list[HitRow]:
         {"q": _like(query), "n": limit},
     )
     return [HitRow(**r._mapping) for r in rows]
+
+
+# Titles are compared without case, punctuation or extra spaces ("Corolla winter service" =
+# "corolla winter-service!"). Projects also match when one title starts with the other as whole
+# words, e.g. "Corolla winter service (Claude's plan)".
+_SIMILAR = text("""
+    WITH visible AS (
+        SELECT id, title FROM projects WHERE deleted_at IS NULL AND NOT local_ai_only
+    ),
+    wanted AS (SELECT unnest(CAST(:wanted AS text[])) AS n),
+    hits AS (
+        SELECT 'project' AS kind, p.id, p.id AS project_id, p.title AS project_title, p.title,
+               p.stage AS snippet,
+               btrim(lower(regexp_replace(p.title, '[^[:alnum:]]+', ' ', 'g'))) AS norm
+        FROM projects p JOIN visible v ON v.id = p.id
+        WHERE :kind = 'project'
+        UNION ALL
+        SELECT 'task', t.id, t.project_id, v.title, t.title,
+               CASE WHEN t.done_at IS NULL THEN 'open' ELSE 'done' END,
+               btrim(lower(regexp_replace(t.title, '[^[:alnum:]]+', ' ', 'g')))
+        FROM tasks t JOIN visible v ON v.id = t.project_id
+        WHERE :kind = 'task' AND t.deleted_at IS NULL
+        UNION ALL
+        SELECT 'note', n.id, n.project_id, v.title, n.title, '',
+               btrim(lower(regexp_replace(n.title, '[^[:alnum:]]+', ' ', 'g')))
+        FROM notes n JOIN visible v ON v.id = n.project_id
+        WHERE :kind = 'note' AND n.deleted_at IS NULL
+    )
+    SELECT DISTINCT ON (h.id) h.kind, h.id, h.project_id, h.project_title, h.title, h.snippet
+    FROM hits h JOIN wanted w
+         ON h.norm = w.n
+         OR (h.kind = 'project' AND length(w.n) >= 6 AND h.norm LIKE w.n || ' %')
+         OR (h.kind = 'project' AND length(h.norm) >= 6 AND w.n LIKE h.norm || ' %')
+    WHERE h.id <> ALL(:exclude)
+    ORDER BY h.id
+    LIMIT :n
+""")
+
+
+def normalized(title: str) -> str:
+    """The same comparison form as _SIMILAR's, for the titles asked about."""
+    return " ".join("".join(c if c.isalnum() else " " for c in title.lower()).split())
+
+
+async def similar_titles(
+    conn: AsyncConnection,
+    kind: str,
+    titles: list[str],
+    exclude: list[uuid.UUID],
+    limit: int = 10,
+) -> list[HitRow]:
+    """Visible projects, tasks or notes (`kind`) whose titles match one of `titles`, other than
+    `exclude`."""
+    wanted = sorted({n for n in (normalized(t) for t in titles) if n})
+    if not wanted:
+        return []
+    rows = await conn.execute(
+        _SIMILAR, {"kind": kind, "wanted": wanted, "exclude": exclude, "n": limit}
+    )
+    return [HitRow(**r._mapping) for r in rows]

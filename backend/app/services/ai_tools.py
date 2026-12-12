@@ -261,6 +261,57 @@ async def search(db: Database, session: CurrentSession, query: str) -> list[dict
     ]
 
 
+DUPLICATES_HINT = (
+    "These already exist with the same or a similar title. Tell the person, and ask whether to "
+    "keep both, move things (planhaven_move_task, planhaven_move_note) or delete the "
+    "originals; then do what they say in this conversation."
+)
+# What each creating tool makes: (kind, the key of its new ids in the result)
+_CREATES: dict[str, tuple[str, str]] = {
+    "planhaven_create_project": ("project", "project_id"),
+    "planhaven_add_tasks": ("task", "task_ids"),
+    "planhaven_add_note": ("note", "note_id"),
+}
+
+
+def _titles(plan: Plan) -> list[str]:
+    if plan.tool == "planhaven_add_tasks":
+        return [str(t["title"]) for t in plan.arguments["tasks"]]
+    return [str(plan.arguments["title"])]
+
+
+async def possible_duplicates(
+    db: Database, session: CurrentSession, plan: Plan, made: dict[str, Any] | None
+) -> dict[str, Any]:
+    """For a tool that creates projects, tasks or notes: visible ones with the same title (or,
+    for a project, a title that starts with the other), so the AI app can ask the person about
+    them. `made`: the tool's result, whose new ids are left out. Empty when there are none."""
+    if plan.tool not in _CREATES:
+        return {}
+    kind, key = _CREATES[plan.tool]
+    ids = (made or {}).get(key) or []
+    exclude = [uuid.UUID(i) for i in ([ids] if isinstance(ids, str) else ids)]
+    async with db.user_transaction(session.user.id) as conn:
+        hits = await search_store.similar_titles(conn, kind, _titles(plan), exclude)
+    if not hits:
+        return {}
+    found = []
+    for h in hits:
+        hit = {
+            "kind": h.kind,
+            "id": str(h.id),
+            "title": h.title,
+            "project_id": str(h.project_id),
+            "project": h.project_title,
+        }
+        if h.kind == "project":
+            hit["stage"] = h.snippet
+        elif h.kind == "task":
+            hit["state"] = h.snippet  # open or done
+        found.append(hit)
+    return {"possible_duplicates": found, "duplicates_hint": DUPLICATES_HINT}
+
+
 async def list_contacts(db: Database, session: CurrentSession) -> dict[str, Any]:
     rows = await contact_service.list_contacts(db, session)
     omitted: dict[str, int] = {}
