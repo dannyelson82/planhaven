@@ -27,3 +27,4 @@ A decision is changed by adding a new ADR that supersedes the old one, not by re
 | [0020](0020-ai-connector-full-control.md) | AI apps can edit, delete and share project content (to the Trash, undoable; no share links) | Accepted |
 | [0021](0021-iphone-app-support-and-app-sign-in.md) | Server support for the iPhone app comes next (roadmap renumbered); app sign-in with a first-party OAuth client | Accepted |
 | [0022](0022-project-folders.md) | Folders for the projects list, each person's own (nested, one folder per project) | Accepted |
+| [0023](0023-move-tasks-and-notes.md) | Moving tasks and notes between projects (required items copied along; chores stay) | Accepted |

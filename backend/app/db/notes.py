@@ -96,6 +96,19 @@ async def set_archived(conn: AsyncConnection, note_id: uuid.UUID, archived: bool
     )
 
 
+async def move_note(conn: AsyncConnection, note_id: uuid.UUID, to_project: uuid.UUID) -> bool:
+    """RLS: both projects writable."""
+    moved = await conn.scalar(
+        text("""
+            UPDATE notes SET project_id = :p, updated_at = now(), version = version + 1
+            WHERE id = :id AND deleted_at IS NULL
+            RETURNING id
+        """),
+        {"id": note_id, "p": to_project},
+    )
+    return moved is not None
+
+
 async def delete_note(conn: AsyncConnection, note_id: uuid.UUID) -> None:
     await conn.execute(
         text(
