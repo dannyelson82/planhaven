@@ -41,7 +41,8 @@ def _public_b64(private: ec.EllipticCurvePrivateKey) -> bytes:
 
 def _vapid_keypair() -> tuple[bytes, bytes]:
     """P-256 keypair for Web Push (RFC 8292). Public key is the base64url uncompressed point."""
-    private = ec.generate_private_key(ec.SECP256R1())
+    # Web Push requires P-256 (RFC 8292); browsers reject other curves.
+    private = ec.generate_private_key(ec.SECP256R1())  # nosemgrep
     private_pem = private.private_bytes(
         serialization.Encoding.PEM,
         serialization.PrivateFormat.PKCS8,
