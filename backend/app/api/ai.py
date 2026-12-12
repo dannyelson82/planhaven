@@ -2,7 +2,7 @@
 and recent AI changes with undo."""
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Path, Request
@@ -24,6 +24,7 @@ class ConnectionOut(BaseModel):
     write_mode: str
     created_at: datetime
     last_used_at: datetime | None
+    unlimited_until: datetime | None  # "No rate limit" is on until then
 
 
 class ConnectionIn(BaseModel):
@@ -68,6 +69,9 @@ def _conn(g: Any) -> ConnectionOut:
         write_mode=g.write_mode,
         created_at=g.created_at,
         last_used_at=g.last_used_at,
+        unlimited_until=g.unlimited_until
+        if g.unlimited_until and g.unlimited_until > datetime.now(UTC)
+        else None,
     )
 
 
@@ -83,6 +87,26 @@ async def change_connection(
     await oauth_service.change(
         deps.database(request), session, grant_id, scope=body.scope, write_mode=body.write_mode
     )
+
+
+class RateLimitIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    hours: Literal[0, 1, 24]  # 0 turns the normal limit back on
+
+
+class RateLimitOut(BaseModel):
+    unlimited_until: datetime | None
+
+
+@router.put("/connections/{grant_id}/rate-limit")
+async def set_rate_limit(
+    grant_id: Id, body: RateLimitIn, session: SessionDep, request: Request
+) -> RateLimitOut:
+    """The "No rate limit" developer switch (on for 1 or 24 hours, or off)."""
+    until = await oauth_service.set_rate_limit(
+        deps.database(request), session, grant_id, hours=body.hours, ip=deps.client_ip(request)
+    )
+    return RateLimitOut(unlimited_until=until)
 
 
 @router.delete("/connections/{grant_id}", status_code=204)

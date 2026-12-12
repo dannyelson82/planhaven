@@ -561,6 +561,7 @@ Tool names use a `planhaven_` prefix. Every tool declares MCP annotations.
 | `planhaven_add_tasks` | write | not destructive |
 | `planhaven_add_list_items` | write | not destructive |
 | `planhaven_complete_task` | write | not destructive, idempotent |
+| `planhaven_complete_tasks` | write | not destructive, idempotent |
 
 Nothing is cut silently. `planhaven_get_project` shows note texts as 1,000-character previews
 and task notes as 2,000-character previews, marked `text_truncated` / `notes_truncated` with the
@@ -578,7 +579,8 @@ un-complete them), notes, lists, list items (check, uncheck, move), files (delet
 costs, contacts and assets with their readings, schedules and records; and give household
 members editor or viewer access to a project or asset (`planhaven_set_member`). Read tools add
 contacts, assets, people and `planhaven_connection_info`. Edit tools are annotated not
-destructive; `planhaven_delete` (one tool, a `kind` and an `id`) `destructiveHint: true`.
+destructive; `planhaven_delete` (one tool, a `kind` and an `id`) and `planhaven_delete_many` (up to 50
+of those) `destructiveHint: true`.
 Deletes go to the Trash (30 days). `planhaven_move_task` and `planhaven_move_note` move a task
 or note to another project the person can edit, keeping its id; a task's required items are
 copied along and chores don't move (ADR 0023). A tool that creates a project, task or note
@@ -587,7 +589,11 @@ punctuation (a project also when one title starts with the other, as whole words
 asks the person about the originals. `planhaven_recent_changes` lists the person's recent AI
 changes (from every app and conversation) with the ids each one made, and suggestions still
 waiting, leaving out projects they can't see or marked local AI only, so a new conversation
-knows what earlier ones made; search ranks whole-title matches first. Code: `services/ai_tools.py` (reading, review, undo),
+knows what earlier ones made; search ranks whole-title matches first. Calls and changes are
+rate limited per connection; `planhaven_delete_many` and `planhaven_complete_tasks` do up to 50
+in one change, and the person can turn on **No rate limit** for a connection (Account,
+Connected AI apps, Developer) for 1 or 24 hours, which raises the limits to a hard ceiling
+(`limits.MCP_*_UNLIMITED`, S§7.18). Code: `services/ai_tools.py` (reading, review, undo),
 `services/ai_writes.py` (one plan/apply/undo per write), `services/mcp.py` (protocol, schemas).
 
 Deliberately excluded: share links, owners and the person's own access, account, passkey,

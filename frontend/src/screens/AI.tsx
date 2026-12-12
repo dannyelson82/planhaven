@@ -8,7 +8,7 @@ import { AuthPage, Button, Card, ErrorText, Link } from '../ui.tsx'
 
 type Access = 'read' | 'approve' | 'apply'
 type Consent = { client_name: string; redirect_host: string; scope: 'read' | 'write' | 'app'; device_name: string | null }
-type Connection = { id: string; client_name: string; scope: 'read' | 'write'; write_mode: 'approve' | 'apply'; created_at: string; last_used_at: string | null }
+type Connection = { id: string; client_name: string; scope: 'read' | 'write'; write_mode: 'approve' | 'apply'; created_at: string; last_used_at: string | null; unlimited_until: string | null }
 type Suggestion = { id: string; client_name: string; project_id: string | null; tool: string; summary: string; created_at: string }
 type Change = { id: string; client_name: string; project_id: string | null; kind: string; summary: string; created_at: string; undone_at: string | null }
 
@@ -135,11 +135,51 @@ function ConnectionRow({ c }: { c: Connection }) {
         <p className="font-medium">{c.client_name}</p>
         <p className="text-sm text-stone-500">Connected {when(c.created_at)} · last used {when(c.last_used_at)}</p>
       </div>
+      {c.unlimited_until && (
+        <p role="status" className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          No rate limit until {when(c.unlimited_until)}.
+        </p>
+      )}
       <AccessChoice value={value} name={`access-${c.id}`} allowWrite
         onChange={(a) => { setChoice({ saved, on: a }); change.mutate(a) }} />
       <ErrorText error={change.error ?? remove.error} />
+      <RateLimitSwitch c={c} />
       <Button variant="danger-ghost" onPress={() => remove.mutate()} isDisabled={remove.isPending}>Disconnect</Button>
     </li>
+  )
+}
+
+/** Developer: turn the AI app's rate limit off for 1 or 24 hours (a ceiling still applies). */
+function RateLimitSwitch({ c }: { c: Connection }) {
+  const client = useQueryClient()
+  const stepUp = useStepUp()
+  const set = useMutation({
+    // Turning it on needs a fresh second factor; turning it off doesn't.
+    mutationFn: (hours: 0 | 1 | 24) => (hours ? stepUp(() => api('PUT', `/api/v1/ai/connections/${c.id}/rate-limit`, { hours }))
+      : api('PUT', `/api/v1/ai/connections/${c.id}/rate-limit`, { hours })),
+    onSettled: () => client.invalidateQueries({ queryKey: ['ai-connections'] }),
+  })
+  return (
+    <details className="rounded-xl border border-stone-200 p-3 dark:border-stone-700">
+      <summary className="min-h-11 cursor-pointer py-2 font-medium">Developer</summary>
+      <div className="space-y-2">
+        <p className="text-sm text-stone-600 dark:text-stone-400">
+          <strong>No rate limit</strong> lets this app make many more calls and changes in a row, for
+          testing or big clean-ups. A much higher limit still applies, and it turns itself off.
+        </p>
+        <ErrorText error={set.error} />
+        <div className="flex flex-wrap gap-2">
+          {c.unlimited_until ? (
+            <Button variant="ghost" onPress={() => set.mutate(0)} isDisabled={set.isPending}>Turn the limit back on</Button>
+          ) : (
+            <>
+              <Button variant="ghost" onPress={() => set.mutate(1)} isDisabled={set.isPending}>No rate limit for 1 hour</Button>
+              <Button variant="ghost" onPress={() => set.mutate(24)} isDisabled={set.isPending}>No rate limit for 24 hours</Button>
+            </>
+          )}
+        </div>
+      </div>
+    </details>
   )
 }
 

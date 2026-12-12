@@ -95,6 +95,21 @@ you so.
 
 ![Connected AI apps in Account](screens/desktop/ai-apps.jpg)
 
+## Let an app work faster (for developers)
+
+An AI app can only make so many calls and changes in a row; after that it's told to wait a
+minute. That keeps a confused or misused app from flooding your projects. Apps can delete or
+finish up to 50 things in one go, which is usually enough. For testing or a big clean-up you
+can turn the limit off for a while:
+
+1. Open **Account**, then go to **Connected AI apps**.
+2. Under the app's name, open **Developer**.
+3. Tap **No rate limit for 1 hour** or **No rate limit for 24 hours**, and confirm it's you
+   with your second factor.
+
+A yellow note under the app's name shows when it ends. It turns itself off then; to end it
+sooner, tap **Turn the limit back on**. Even while it's off, a much higher limit still applies.
+
 ## Keep a project away from AI apps
 
 The project's owner can open it, scroll to the bottom and tick **Local AI only**. AI apps then

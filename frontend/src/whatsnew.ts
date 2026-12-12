@@ -20,6 +20,18 @@ export type Release = { version: string; date: string; items: Item[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '0.5.9',
+    date: '2026-12-11',
+    items: [
+      {
+        title: 'AI apps can do big clean-ups',
+        text: 'Claude can now delete or finish up to 50 things in one go, so it doesn\'t hit "Too many calls". For testing, you can turn an app\'s rate limit off for 1 or 24 hours: Account, Connected AI apps, Developer.',
+        action: 'ai',
+        guide: 'ai-apps',
+      },
+    ],
+  },
+  {
     version: '0.5.8',
     date: '2026-12-11',
     items: [
