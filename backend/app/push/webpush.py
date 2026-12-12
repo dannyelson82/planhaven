@@ -105,7 +105,8 @@ class Sender:
         body = http_ece.encrypt(
             payload,
             salt=os.urandom(16),
-            private_key=ec.generate_private_key(ec.SECP256R1()),
+            # Message encryption is defined on P-256 (RFC 8291); browsers reject other curves.
+            private_key=ec.generate_private_key(ec.SECP256R1()),  # nosemgrep
             dh=_b64(target.p256dh),
             auth_secret=_b64(target.auth),
             version="aes128gcm",
