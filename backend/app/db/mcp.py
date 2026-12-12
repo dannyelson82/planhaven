@@ -48,9 +48,12 @@ async def search(conn: AsyncConnection, query: str, limit: int) -> list[HitRow]:
                 FROM list_items i JOIN lists l ON l.id = i.list_id AND l.deleted_at IS NULL
                 JOIN visible v ON v.id = i.project_id
                 WHERE i.deleted_at IS NULL AND (i.text ILIKE :q OR i.notes ILIKE :q)
-            ) hits LIMIT :n
+            ) hits
+            -- whole-title matches first, then title matches, then the rest
+            ORDER BY lower(title) = lower(:exact) DESC, title ILIKE :q DESC
+            LIMIT :n
         """),
-        {"q": _like(query), "n": limit},
+        {"q": _like(query), "exact": query, "n": limit},
     )
     return [HitRow(**r._mapping) for r in rows]
 

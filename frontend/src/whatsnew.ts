@@ -20,6 +20,18 @@ export type Release = { version: string; date: string; items: Item[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '0.5.8',
+    date: '2026-12-11',
+    items: [
+      {
+        title: 'AI apps remember what earlier chats made',
+        text: 'A new chat with Claude can look up what AI apps did before: what they added, changed or moved, and the suggestions still waiting for you. So it doesn\'t make the same project or task twice.',
+        action: 'ai',
+        guide: 'ai-apps',
+      },
+    ],
+  },
+  {
     version: '0.5.7',
     date: '2026-12-11',
     items: [

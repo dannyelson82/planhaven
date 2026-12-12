@@ -31,7 +31,8 @@ INSTRUCTIONS = (
     "and delete (planhaven_delete moves things to PlanHaven's Trash, where they can be "
     "restored for 30 days). To put a task or note in another project, move it "
     "(planhaven_move_task, planhaven_move_note) rather than copying it. Before creating a "
-    "project, search for one with that name. A result's possible_duplicates lists things that "
+    "project, search for one with that name, and check planhaven_recent_changes for what "
+    "earlier conversations made. A result's possible_duplicates lists things that "
     "already exist with the same title: ask the person whether to keep both, move or delete "
     "the originals, and after copying or merging anything ask whether to remove or archive "
     "the originals, in the same conversation. Changes may wait "
@@ -162,6 +163,20 @@ TOOLS: list[dict[str, Any]] = [
         "Search",
         "Find projects, tasks, notes and list items containing words.",
         _schema(["query"], query={"type": "string", "minLength": 2, "maxLength": 100}),
+        _READ,
+    ),
+    _tool(
+        "planhaven_recent_changes",
+        "Recent AI changes",
+        "What AI apps (this one and others, in earlier conversations too) changed in PlanHaven, "
+        "newest first, with the ids each change made or touched, and the suggestions still "
+        "waiting for the person's approval. Check it before creating or copying things.",
+        _schema(
+            [],
+            since={"type": "string", "description": "Only changes from then on: YYYY-MM-DD."},
+            app={"type": "string", "maxLength": 100, "description": "Only this app's changes."},
+            limit={"type": "integer", "minimum": 1, "maximum": 200},
+        ),
         _READ,
     ),
     _tool(
@@ -727,6 +742,8 @@ async def _read(
         )
     if name == "planhaven_get_task":
         return await ai_tools.get_task(db, session, ai_tools.id_arg(args, "task_id"))
+    if name == "planhaven_recent_changes":
+        return await ai_tools.recent_changes(db, session, args)
     if name == "planhaven_list_people":
         return await ai_tools.list_people(db, session)
     query = ai_tools.text_arg(args, "query", 100)

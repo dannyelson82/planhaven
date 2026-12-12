@@ -26,6 +26,11 @@ whose name starts the same way, like "Corolla service" and "Corolla service (new
 PlanHaven tells it so, and it asks you what to do: keep both, move things, or delete the old
 ones. It only sees what it's allowed to see, so projects marked **Local AI only** never come up.
 
+Each new chat starts fresh, so the app can look up what AI apps did before (in earlier chats
+too): what they added, changed or moved, and which suggestions are still waiting for you. That
+way it doesn't make the same thing twice. Changes in projects marked **Local AI only** are left
+out.
+
 Long notes and task notes are read in full: when the app looks at a whole project it first gets
 the start of each long text, then opens the ones it needs. Notes and task notes it writes can be
 as long as the ones you write.

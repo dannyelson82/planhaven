@@ -261,6 +261,84 @@ async def search(db: Database, session: CurrentSession, query: str) -> list[dict
     ]
 
 
+RECENT_HINT = (
+    "What AI apps did in this person's PlanHaven, newest first. Check it before creating or "
+    "copying things an earlier conversation may already have made; 'ids' are what each change "
+    "made or touched. Changes the person undid are marked undone."
+)
+
+
+def _ids(undo: dict[str, Any]) -> dict[str, Any]:
+    """The ids an undo record names (what the change made or touched)."""
+    return {
+        k: v
+        for k, v in undo.items()
+        if (k.endswith("_id") and isinstance(v, str))
+        or (k.endswith("_ids") and isinstance(v, list))
+    }
+
+
+async def recent_changes(
+    db: Database, session: CurrentSession, args: dict[str, Any]
+) -> dict[str, Any]:
+    since = None
+    if args.get("since"):
+        try:
+            since = datetime.fromisoformat(str(args["since"]))
+        except ValueError:
+            raise ToolError("'since' is a date (YYYY-MM-DD) or a time.", field="since") from None
+        if since.tzinfo is None:
+            since = since.replace(tzinfo=UTC)
+    app_name = text_arg(args, "app", 100, required=False) or None
+    limit = args.get("limit", 50)
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 200:
+        raise ToolError("'limit' is a number from 1 to 200.", field="limit")
+    async with db.user_transaction(session.user.id) as conn:
+        rows = await store.recent_changes(
+            conn, session.user.id, since=since, client_name=app_name, limit=limit
+        )
+    async with db.system_transaction() as conn:  # app names are system-only; filtered to me
+        waiting = await store.suggestions(conn, session.user.id)
+    visible: dict[uuid.UUID, bool] = {}
+    for sug in waiting:
+        if sug.project_id is not None and sug.project_id not in visible:
+            try:
+                await project(db, session, sug.project_id)
+                visible[sug.project_id] = True
+            except authz.NotFoundError:
+                visible[sug.project_id] = False
+    return {
+        "about_the_content": UNTRUSTED,
+        "hint": RECENT_HINT,
+        "changes": [
+            {
+                "change_id": str(c.id),
+                "when": c.created_at.isoformat(),
+                "app": c.client_name,
+                "project_id": str(c.project_id) if c.project_id else None,
+                "project": c.project_title,
+                "kind": c.kind,
+                "summary": c.summary,
+                "ids": _ids(c.undo),
+                **({"undone": c.undone_at.isoformat()} if c.undone_at else {}),
+            }
+            for c in rows
+        ],
+        "waiting_for_approval": [
+            {
+                "suggestion_id": str(sug.id),
+                "when": sug.created_at.isoformat(),
+                "app": sug.client_name,
+                "summary": sug.summary,
+            }
+            for sug in waiting
+            if (since is None or sug.created_at >= since)
+            and (app_name is None or sug.client_name == app_name)
+            and (sug.project_id is None or visible[sug.project_id])
+        ],
+    }
+
+
 DUPLICATES_HINT = (
     "These already exist with the same or a similar title. Tell the person, and ask whether to "
     "keep both, move things (planhaven_move_task, planhaven_move_note) or delete the "
