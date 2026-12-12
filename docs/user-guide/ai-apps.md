@@ -21,6 +21,11 @@ projects: the task keeps its notes, due date and whether it's done, and the list
 are copied into a list of the same name in the new project. You need to be able to change both
 projects. Chores (assigned or repeating tasks) stay where they are.
 
+When the app makes a project, task or note that you already have (the same title, or a project
+whose name starts the same way, like "Corolla service" and "Corolla service (new plan)"),
+PlanHaven tells it so, and it asks you what to do: keep both, move things, or delete the old
+ones. It only sees what it's allowed to see, so projects marked **Local AI only** never come up.
+
 Long notes and task notes are read in full: when the app looks at a whole project it first gets
 the start of each long text, then opens the ones it needs. Notes and task notes it writes can be
 as long as the ones you write.

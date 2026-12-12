@@ -20,6 +20,18 @@ export type Release = { version: string; date: string; items: Item[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '0.5.7',
+    date: '2026-12-11',
+    items: [
+      {
+        title: 'AI apps notice duplicates',
+        text: 'When Claude makes a project, task or note you already have, PlanHaven tells it, and it asks you whether to keep both, move things or delete the old ones. After copying or merging, it asks whether to remove the originals.',
+        action: 'ai',
+        guide: 'ai-apps',
+      },
+    ],
+  },
+  {
     version: '0.5.6',
     date: '2026-12-11',
     items: [

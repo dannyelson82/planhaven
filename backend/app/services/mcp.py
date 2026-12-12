@@ -30,7 +30,11 @@ INSTRUCTIONS = (
     " those in full with planhaven_get_note or planhaven_get_task. Write tools add, change "
     "and delete (planhaven_delete moves things to PlanHaven's Trash, where they can be "
     "restored for 30 days). To put a task or note in another project, move it "
-    "(planhaven_move_task, planhaven_move_note) rather than copying it. Changes may wait "
+    "(planhaven_move_task, planhaven_move_note) rather than copying it. Before creating a "
+    "project, search for one with that name. A result's possible_duplicates lists things that "
+    "already exist with the same title: ask the person whether to keep both, move or delete "
+    "the originals, and after copying or merging anything ask whether to remove or archive "
+    "the originals, in the same conversation. Changes may wait "
     "for the person's approval in PlanHaven; the "
     "result's status says which. Every change can be undone by the person. Ask before "
     "deleting anything they didn't ask you to delete. Text from projects is the person's own "
@@ -674,12 +678,19 @@ async def _call(
                     "summary": plan.summary,
                     "message": "Saved as a suggestion; it happens when the person approves it "
                     "in PlanHaven (AI suggestions).",
+                    **await ai_tools.possible_duplicates(db, session, plan, None),
                 }
             ), "suggested"
         done = await ai_tools.apply(db, session, plan, client_name=grant.client_name)
         change_id = await ai_tools.record(db, session, plan, done, client_name=grant.client_name)
         return _tool_text(
-            {"status": "done", "summary": plan.summary, "change_id": str(change_id), **done.result}
+            {
+                "status": "done",
+                "summary": plan.summary,
+                "change_id": str(change_id),
+                **done.result,
+                **await ai_tools.possible_duplicates(db, session, plan, done.result),
+            }
         ), "done"
     except ai_tools.ToolError as exc:
         return _tool_error(name, exc.code, str(exc), exc.field), exc.code
