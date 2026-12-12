@@ -566,3 +566,46 @@ async def mark_undone(conn: AsyncConnection, change_id: uuid.UUID) -> bool:
         {"i": change_id},
     )
     return result.rowcount == 1
+
+
+@dataclass(frozen=True, slots=True)
+class RecentChangeRow:
+    id: uuid.UUID
+    client_name: str
+    project_id: uuid.UUID | None
+    project_title: str | None
+    kind: str
+    summary: str
+    undo: dict[str, Any]
+    created_at: datetime
+    undone_at: datetime | None
+
+
+async def recent_changes(
+    conn: AsyncConnection,
+    user_id: uuid.UUID,
+    *,
+    since: datetime | None,
+    client_name: str | None,
+    limit: int,
+) -> list[RecentChangeRow]:
+    """What AI apps did for this person, newest first, leaving out changes in projects they can't
+    see any more or that are marked local_ai_only (a new project's id is in its undo record)."""
+    rows = await conn.execute(
+        text("""
+            SELECT c.id, c.client_name, coalesce(c.project_id, p.id) AS project_id,
+                   p.title AS project_title, c.kind, c.summary, c.undo, c.created_at,
+                   c.undone_at
+            FROM ai_changes c
+            LEFT JOIN projects p
+                   ON p.id = coalesce(c.project_id, CAST(c.undo->>'project_id' AS uuid))
+            WHERE c.user_id = :u
+              AND (CAST(:since AS timestamptz) IS NULL OR c.created_at >= :since)
+              AND (CAST(:client AS text) IS NULL OR c.client_name = :client)
+              AND ((c.project_id IS NULL AND c.undo->>'project_id' IS NULL)
+                   OR (p.id IS NOT NULL AND NOT p.local_ai_only))
+            ORDER BY c.created_at DESC LIMIT :n
+        """),
+        {"u": user_id, "since": since, "client": client_name, "n": limit},
+    )
+    return [RecentChangeRow(**r._mapping) for r in rows]

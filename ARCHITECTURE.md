@@ -554,6 +554,7 @@ Tool names use a `planhaven_` prefix. Every tool declares MCP annotations.
 | `planhaven_get_project` | read | readOnly |
 | `planhaven_get_note`, `planhaven_get_task` | read | readOnly |
 | `planhaven_search` | read | readOnly |
+| `planhaven_recent_changes` | read | readOnly |
 | `planhaven_create_project` | write | not destructive |
 | `planhaven_update_project` | write | not destructive |
 | `planhaven_add_note` | write | not destructive |
@@ -583,7 +584,10 @@ or note to another project the person can edit, keeping its id; a task's require
 copied along and chores don't move (ADR 0023). A tool that creates a project, task or note
 also returns `possible_duplicates`: visible ones with the same title, compared without case or
 punctuation (a project also when one title starts with the other, as whole words), so the AI app
-asks the person about the originals. Code: `services/ai_tools.py` (reading, review, undo),
+asks the person about the originals. `planhaven_recent_changes` lists the person's recent AI
+changes (from every app and conversation) with the ids each one made, and suggestions still
+waiting, leaving out projects they can't see or marked local AI only, so a new conversation
+knows what earlier ones made; search ranks whole-title matches first. Code: `services/ai_tools.py` (reading, review, undo),
 `services/ai_writes.py` (one plan/apply/undo per write), `services/mcp.py` (protocol, schemas).
 
 Deliberately excluded: share links, owners and the person's own access, account, passkey,
