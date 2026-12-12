@@ -621,3 +621,66 @@ async def recent_changes(
         {"u": user_id, "since": since, "client": client_name, "n": limit},
     )
     return [RecentChangeRow(**r._mapping) for r in rows]
+
+
+# ---------------------------------------------------------------- one-time upload links
+
+
+@dataclass(frozen=True, slots=True)
+class UploadLinkRow:
+    id: uuid.UUID
+    user_id: uuid.UUID
+    grant_id: uuid.UUID
+    project_id: uuid.UUID
+    list_item_id: uuid.UUID | None
+    filename: str
+
+
+async def add_upload_link(
+    conn: AsyncConnection,
+    *,
+    token_hash: bytes,
+    user_id: uuid.UUID,
+    grant_id: uuid.UUID,
+    project_id: uuid.UUID,
+    list_item_id: uuid.UUID | None,
+    filename: str,
+    expires_at: datetime,
+) -> None:
+    await conn.execute(
+        text("DELETE FROM ai_upload_links WHERE expires_at < now() - interval '1 day'")
+    )
+    await conn.execute(
+        text("""
+            INSERT INTO ai_upload_links
+                (token_hash, user_id, grant_id, project_id, list_item_id, filename, expires_at)
+            VALUES (:h, :u, :g, :p, :i, :f, :e)
+        """),
+        {
+            "h": token_hash,
+            "u": user_id,
+            "g": grant_id,
+            "p": project_id,
+            "i": list_item_id,
+            "f": filename,
+            "e": expires_at,
+        },
+    )
+
+
+async def use_upload_link(conn: AsyncConnection, token_hash: bytes) -> UploadLinkRow | None:
+    """Spend a link: it works once, before it expires, while its connection is live."""
+    row = (
+        await conn.execute(
+            text("""
+                UPDATE ai_upload_links l SET used_at = now()
+                FROM oauth_grants g
+                WHERE l.token_hash = :h AND l.used_at IS NULL AND l.expires_at > now()
+                  AND g.id = l.grant_id AND g.revoked_at IS NULL AND g.scope = 'write'
+                  AND g.write_mode = 'apply'
+                RETURNING l.id, l.user_id, l.grant_id, l.project_id, l.list_item_id, l.filename
+            """),
+            {"h": token_hash},
+        )
+    ).first()
+    return UploadLinkRow(**row._mapping) if row else None

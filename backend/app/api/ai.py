@@ -5,9 +5,10 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Path, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from pydantic import BaseModel, ConfigDict
 
+from app import authz
 from app.api import deps
 from app.api.deps import SessionDep
 from app.services import ai_tools
@@ -134,7 +135,8 @@ async def suggestions(session: SessionDep, request: Request) -> list[SuggestionO
 
 @router.post("/suggestions/{suggestion_id}/approve")
 async def approve(suggestion_id: Id, session: SessionDep, request: Request) -> StatusOut:
-    status = await ai_tools.decide(deps.database(request), session, suggestion_id, approve=True)
+    with deps.ai_files(request):
+        status = await ai_tools.decide(deps.database(request), session, suggestion_id, approve=True)
     return StatusOut(status=status)
 
 
@@ -148,11 +150,12 @@ async def decline(suggestion_id: Id, session: SessionDep, request: Request) -> S
 async def approve_all(session: SessionDep, request: Request) -> CountOut:
     db = deps.database(request)
     approved = failed = 0
-    for s in await ai_tools.pending(db, session):
-        if await ai_tools.decide(db, session, s.id, approve=True) == "approved":
-            approved += 1
-        else:
-            failed += 1
+    with deps.ai_files(request):
+        for s in await ai_tools.pending(db, session):
+            if await ai_tools.decide(db, session, s.id, approve=True) == "approved":
+                approved += 1
+            else:
+                failed += 1
     return CountOut(approved=approved, failed=failed)
 
 
@@ -179,3 +182,30 @@ async def undo(change_id: Id, session: SessionDep, request: Request) -> None:
         await ai_tools.undo(deps.database(request), session, change_id)
     except ai_tools.ToolError as exc:
         raise HTTPException(409, str(exc)) from None
+
+
+class UploadOut(BaseModel):
+    file_id: uuid.UUID
+    filename: str
+    kind: str
+    change_id: uuid.UUID
+
+
+UploadToken = Annotated[str, Depends(deps.require_upload_token)]
+
+
+@router.put("/upload", status_code=201)
+async def upload(token: UploadToken, request: Request) -> UploadOut:
+    """A file sent by an AI app to its one-time upload link (the raw bytes as the body)."""
+    try:
+        with deps.ai_files(request):
+            added = await ai_tools.upload_by_link(deps.database(request), token, request.stream())
+    except ai_tools.ToolError as exc:
+        status = {"too_large": 413, "unsupported_file": 415}.get(exc.code, 400)
+        raise HTTPException(status, str(exc)) from None
+    except authz.AuthzError:
+        raise HTTPException(404, "The project isn't there any more.") from None
+    if added is None:
+        raise HTTPException(401, deps.UPLOAD_REFUSED, headers={"WWW-Authenticate": "Bearer"})
+    row, change_id = added
+    return UploadOut(file_id=row.id, filename=row.filename, kind=row.kind, change_id=change_id)

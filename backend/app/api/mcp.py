@@ -27,9 +27,10 @@ async def mcp(connection: McpToken, request: Request) -> Response:
             {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}},
             status_code=400,
         )
-    reply = await service.handle(
-        deps.database(request), connection, message, version=deps.settings(request).version
-    )
+    with deps.ai_files(request):
+        reply = await service.handle(
+            deps.database(request), connection, message, version=deps.settings(request).version
+        )
     if reply is None:
         return Response(status_code=202)
     return JSONResponse(reply, headers={"Cache-Control": "no-store"})

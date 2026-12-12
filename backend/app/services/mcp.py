@@ -541,6 +541,35 @@ TOOLS: list[dict[str, Any]] = [
         _DESTRUCTIVE,
     ),
     _tool(
+        "planhaven_add_file",
+        "Add a file",
+        "Add a file (up to 1 MB) to a project, or to one of its list items: the bytes in "
+        "base64. Photos are cleaned (location removed) like any upload. Bigger files: "
+        "planhaven_upload_link.",
+        _schema(
+            ["project_id", "filename", "content_base64"],
+            project_id=_ID,
+            filename={"type": "string", "minLength": 1, "maxLength": 255},
+            content_base64={"type": "string", "maxLength": 1_400_000},
+            list_item_id=_ID,
+        ),
+        _WRITE,
+    ),
+    _tool(
+        "planhaven_upload_link",
+        "Get a link to upload a big file",
+        "A one-time link (15 minutes) to send a file bigger than 1 MB, up to the server's upload "
+        "limit, to a project or one of its list items: PUT the raw bytes there with the given "
+        "Authorization header. Only on connections that make changes at once.",
+        _schema(
+            ["project_id", "filename"],
+            project_id=_ID,
+            filename={"type": "string", "minLength": 1, "maxLength": 255},
+            list_item_id=_ID,
+        ),
+        _WRITE,
+    ),
+    _tool(
         "planhaven_delete_many",
         "Delete several things",
         "Move up to 50 things to PlanHaven's Trash in one call (one change, one undo), as "
@@ -566,6 +595,7 @@ TOOLS: list[dict[str, Any]] = [
         _DESTRUCTIVE,
     ),
 ]
+_UPLOAD_LINK = "planhaven_upload_link"  # a write tool outside plan/apply: nothing to approve
 # Our own copy of each name: what gets logged never comes from the request.
 _TOOL_NAMES: dict[str, str] = {t["name"]: t["name"] for t in TOOLS}
 _HINTS = {
@@ -577,6 +607,9 @@ _HINTS = {
     "rate_limited": "Too many calls; wait a minute before trying again. For many deletes or "
     "completions, use planhaven_delete_many or planhaven_complete_tasks.",
     "unknown_tool": "Call tools/list for the tools this connection has.",
+    "too_large": "Use planhaven_upload_link for files over 1 MB; the server's upload limit "
+    "still applies.",
+    "unsupported_file": "PlanHaven doesn't take this kind of file.",
     "step_up": "The person has to approve this in PlanHaven.",
     "not_allowed": "This can't be done to this item (the message says why); don't retry it.",
 }
@@ -610,7 +643,7 @@ def _tool_error(tool: str, code: str, message: str, field: str | None = None) ->
 
 def _tools_for(connection: Connection) -> list[dict[str, Any]]:
     writable = connection.grant.scope == "write"
-    return [t for t in TOOLS if writable or t["name"] not in ai_tools.WRITE_TOOLS]
+    return [t for t in TOOLS if writable or t["name"] not in (*ai_tools.WRITE_TOOLS, _UPLOAD_LINK)]
 
 
 async def handle(
@@ -684,7 +717,7 @@ def _connection_info(connection: Connection, version: str) -> dict[str, Any]:
             "make share links, or change owners or the person's own access",
             "change account, security, notification or admin settings",
             "empty the Trash, delete for good, or restore from the Trash",
-            "upload or download files",
+            "download files (they can add them: planhaven_add_file, planhaven_upload_link)",
         ],
         "error_codes": _HINTS,
     }
@@ -738,7 +771,7 @@ async def _call(
             db, [(calls, limits.key(calls, grant.id))], ip=None, user_id=grant.user_id
         )
         session = await ai_tools.acting_session(db, grant.user_id, grant.id)
-        if name not in ai_tools.WRITE_TOOLS:
+        if name not in ai_tools.WRITE_TOOLS and name != _UPLOAD_LINK:
             authz.require(principal, authz.Action.MCP_READ)
             return _tool_text(await _read(db, session, connection, name, args, version)), "ok"
         try:
@@ -752,6 +785,15 @@ async def _call(
         await limits.check(
             db, [(changes, limits.key(changes, grant.id))], ip=None, user_id=grant.user_id
         )
+        if name == _UPLOAD_LINK:
+            if grant.write_mode == "approve":
+                raise ai_tools.ToolError(
+                    "Upload links need a connection that makes changes at once (the person can "
+                    "choose that in PlanHaven). Send files up to 1 MB with planhaven_add_file, "
+                    "which waits for approval.",
+                    code="not_allowed",
+                )
+            return _tool_text(await ai_tools.upload_link(db, session, grant, args)), "done"
         plan = await ai_tools.plan(db, session, name, args)
         if grant.write_mode == "approve":
             suggestion = await ai_tools.suggest(

@@ -558,6 +558,8 @@ Tool names use a `planhaven_` prefix. Every tool declares MCP annotations.
 | `planhaven_create_project` | write | not destructive |
 | `planhaven_update_project` | write | not destructive |
 | `planhaven_add_note` | write | not destructive |
+| `planhaven_add_file` | write | not destructive |
+| `planhaven_upload_link` | write | not destructive |
 | `planhaven_add_tasks` | write | not destructive |
 | `planhaven_add_list_items` | write | not destructive |
 | `planhaven_complete_task` | write | not destructive, idempotent |
@@ -593,7 +595,11 @@ knows what earlier ones made; search ranks whole-title matches first. Calls and 
 rate limited per connection; `planhaven_delete_many` and `planhaven_complete_tasks` do up to 50
 in one change, and the person can turn on **No rate limit** for a connection (Account,
 Connected AI apps, Developer) for 1 or 24 hours, which raises the limits to a hard ceiling
-(`limits.MCP_*_UNLIMITED`, S§7.18). Code: `services/ai_tools.py` (reading, review, undo),
+(`limits.MCP_*_UNLIMITED`, S§7.18). Write connections add files with `planhaven_add_file` (up to
+1 MB, base64, in the call; `/mcp` takes bodies up to 2 MB) or, on apply-with-undo connections,
+`planhaven_upload_link`: a one-time `phv_upl_` token (15 minutes, hashed in `ai_upload_links`)
+for `PUT /api/v1/ai/upload` with the raw bytes. Both use the normal upload pipeline as the
+person and record a `file_added` AI change (`services/ai_files.py`). Code: `services/ai_tools.py` (reading, review, undo),
 `services/ai_writes.py` (one plan/apply/undo per write), `services/mcp.py` (protocol, schemas).
 
 Deliberately excluded: share links, owners and the person's own access, account, passkey,

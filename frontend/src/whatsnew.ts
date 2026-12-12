@@ -20,6 +20,18 @@ export type Release = { version: string; date: string; items: Item[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '0.5.10',
+    date: '2026-12-11',
+    items: [
+      {
+        title: 'AI apps can add files',
+        text: 'Claude can add files to a project or a list item, like a manual it found or a photo you gave it. Each file goes through the usual checks and shows on the AI page with Undo.',
+        action: 'ai',
+        guide: 'ai-apps',
+      },
+    ],
+  },
+  {
     version: '0.5.9',
     date: '2026-12-11',
     items: [
