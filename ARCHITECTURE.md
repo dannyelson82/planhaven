@@ -578,7 +578,9 @@ costs, contacts and assets with their readings, schedules and records; and give 
 members editor or viewer access to a project or asset (`planhaven_set_member`). Read tools add
 contacts, assets, people and `planhaven_connection_info`. Edit tools are annotated not
 destructive; `planhaven_delete` (one tool, a `kind` and an `id`) `destructiveHint: true`.
-Deletes go to the Trash (30 days). Code: `services/ai_tools.py` (reading, review, undo),
+Deletes go to the Trash (30 days). `planhaven_move_task` and `planhaven_move_note` move a task
+or note to another project the person can edit, keeping its id; a task's required items are
+copied along and chores don't move (ADR 0023). Code: `services/ai_tools.py` (reading, review, undo),
 `services/ai_writes.py` (one plan/apply/undo per write), `services/mcp.py` (protocol, schemas).
 
 Deliberately excluded: share links, owners and the person's own access, account, passkey,

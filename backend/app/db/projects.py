@@ -314,6 +314,23 @@ async def update_task(
     return int(new_version) if new_version is not None else None
 
 
+async def move_task(conn: AsyncConnection, task_id: uuid.UUID, to_project: uuid.UUID) -> bool:
+    """Puts the task at the end of another project's tasks (RLS: both projects writable)."""
+    moved = await conn.scalar(
+        text("""
+            UPDATE tasks SET
+                project_id = :p,
+                position = coalesce((SELECT max(t.position) + 1 FROM tasks t
+                                     WHERE t.project_id = :p AND t.deleted_at IS NULL), 0),
+                updated_at = now(), version = version + 1
+            WHERE id = :id AND deleted_at IS NULL
+            RETURNING id
+        """),
+        {"id": task_id, "p": to_project},
+    )
+    return moved is not None
+
+
 async def delete_task(conn: AsyncConnection, task_id: uuid.UUID) -> None:
     await conn.execute(
         text(

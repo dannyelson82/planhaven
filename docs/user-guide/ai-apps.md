@@ -16,6 +16,11 @@ Anything an AI app deletes goes to the **Trash**, so you can bring it back for 3
 every change it makes can be undone. It sees every project you can see, except projects marked
 **Local AI only**. Only connect apps you trust.
 
+It can also **move** a task or a note to another project, for example when you merge two
+projects: the task keeps its notes, due date and whether it's done, and the list items it needs
+are copied into a list of the same name in the new project. You need to be able to change both
+projects. Chores (assigned or repeating tasks) stay where they are.
+
 Long notes and task notes are read in full: when the app looks at a whole project it first gets
 the start of each long text, then opens the ones it needs. Notes and task notes it writes can be
 as long as the ones you write.
@@ -63,6 +68,7 @@ Under **Recent AI changes** on the **AI** page, tap **Undo** next to a change.
 
 - Something it **added** is moved to the Trash.
 - Something it **changed** goes back to how it was.
+- Something it **moved** goes back to its old project; list items it copied along are removed.
 - Something it **deleted** comes back from the Trash. A deleted reading is added again.
 - Someone it **shared** with gets their old access back (or loses it again). PlanHaven asks
   for your second factor first, as it does whenever sharing changes.

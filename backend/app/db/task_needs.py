@@ -62,3 +62,17 @@ async def set_needs(
             """),
             {"t": task_id, "i": item_id, "p": project_id},
         )
+
+
+async def needs_of_task(conn: AsyncConnection, task_id: uuid.UUID) -> list[uuid.UUID]:
+    """The (not deleted) list items a task needs."""
+    rows = await conn.execute(
+        text("""
+            SELECT n.list_item_id FROM task_needs n
+            JOIN list_items i ON i.id = n.list_item_id AND i.deleted_at IS NULL
+            WHERE n.task_id = :t
+            ORDER BY i.position, i.created_at
+        """),
+        {"t": task_id},
+    )
+    return [r[0] for r in rows]

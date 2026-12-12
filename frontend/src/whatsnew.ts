@@ -20,6 +20,19 @@ export type Release = { version: string; date: string; items: Item[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '0.5.6',
+    date: '2026-12-11',
+    items: [
+      {
+        title: 'AI apps can move tasks and notes',
+        text: 'Ask Claude to move a task or a note to another project, for example when you merge two projects. It moves instead of copying, so nothing is left behind twice. A task keeps its notes, due date and done state, and the list items it needs come along.',
+        steps: ['In Claude, ask: "move the task Fit the shelf to the Garage project".', 'To undo it, open AI and tap Undo next to the move.'],
+        action: 'ai',
+        guide: 'ai-apps',
+      },
+    ],
+  },
+  {
     version: '0.5.5',
     date: '2026-11-25',
     items: [

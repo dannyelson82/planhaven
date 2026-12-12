@@ -19,7 +19,7 @@ from typing import Any
 from app import authz
 from app.db import projects as project_store
 from app.db.database import Database
-from app.services import asset_service, sharing, trash
+from app.services import asset_service, moves, sharing, trash
 from app.services import assets as asset_svc
 from app.services import attachments as attachment_service
 from app.services import contacts as contact_service
@@ -535,6 +535,111 @@ async def _update_task(db: Database, s: CurrentSession, p: Plan, client: str) ->
 @_undoes("task_updated")
 async def _undo_update_task(db: Database, s: CurrentSession, u: dict[str, Any]) -> None:
     await _set_task(db, s, uuid.UUID(u["task_id"]), u["before"])
+
+
+# ---------------------------------------------------------------- moving between projects
+
+
+@_plans("planhaven_move_task")
+async def _plan_move_task(db: Database, s: CurrentSession, args: dict[str, Any]) -> Plan:
+    tid = id_arg(args, "task_id")
+    to = id_arg(args, "project_id")
+    task = await _task(db, s, tid)
+    p = await editable(db, s, task.project_id)
+    target = await editable(db, s, to)
+    if to == p.id:
+        raise ToolError("The task is already in that project.", field="project_id")
+    if task.assignee_id is not None or task.assigned_by is not None or task.repeat_freq:
+        raise ToolError(
+            "Chores (assigned or repeating tasks) can't be moved to another project.",
+            code="not_allowed",
+            field="task_id",
+        )
+    return Plan(
+        "planhaven_move_task",
+        p.id,
+        {"task_id": str(tid), "project_id": str(to)},
+        f"Move the task “{task.title}” from “{p.title}” to “{target.title}”",
+    )
+
+
+@_applies("planhaven_move_task")
+async def _move_task(db: Database, s: CurrentSession, p: Plan, client: str) -> Done:
+    tid, to = uuid.UUID(p.arguments["task_id"]), uuid.UUID(p.arguments["project_id"])
+    try:
+        moved = await moves.move_task(db, s, tid, to, ip=IP)
+    except moves.MoveError as exc:
+        raise ToolError(str(exc), code="not_allowed") from None
+    return Done(
+        {
+            "task_id": str(tid),
+            "project_id": str(to),
+            "moved_from": str(moved.from_project_id),
+            "required_items_copied": len(moved.copied_items),
+        },
+        "task_moved",
+        {
+            "task_id": str(tid),
+            "from_project_id": str(moved.from_project_id),
+            "old_needs": [str(i) for i in moved.old_needs],
+            "copied_items": [str(i) for i in moved.copied_items],
+            "new_lists": [str(i) for i in moved.new_lists],
+        },
+    )
+
+
+@_undoes("task_moved")
+async def _undo_move_task(db: Database, s: CurrentSession, u: dict[str, Any]) -> None:
+    await moves.move_task(
+        db,
+        s,
+        uuid.UUID(u["task_id"]),
+        uuid.UUID(u["from_project_id"]),
+        ip=IP,
+        relink=[uuid.UUID(i) for i in u["old_needs"]],
+    )
+    for item_id in u["copied_items"]:
+        await _quietly(list_service.delete_item(db, s, uuid.UUID(item_id), IP))
+    for list_id in u["new_lists"]:
+        lst, items = await list_service.get_list(db, s, uuid.UUID(list_id))
+        if not items:
+            await _quietly(list_service.delete_list(db, s, lst.id, IP))
+
+
+@_plans("planhaven_move_note")
+async def _plan_move_note(db: Database, s: CurrentSession, args: dict[str, Any]) -> Plan:
+    nid = id_arg(args, "note_id")
+    to = id_arg(args, "project_id")
+    note, _, _ = await note_service.get_note(db, s, nid)
+    p = await editable(db, s, note.project_id)
+    target = await editable(db, s, to)
+    if to == p.id:
+        raise ToolError("The note is already in that project.", field="project_id")
+    return Plan(
+        "planhaven_move_note",
+        p.id,
+        {"note_id": str(nid), "project_id": str(to)},
+        f"Move the note “{note.title}” from “{p.title}” to “{target.title}”",
+    )
+
+
+@_applies("planhaven_move_note")
+async def _move_note(db: Database, s: CurrentSession, p: Plan, client: str) -> Done:
+    nid, to = uuid.UUID(p.arguments["note_id"]), uuid.UUID(p.arguments["project_id"])
+    try:
+        from_id = await moves.move_note(db, s, nid, to, ip=IP)
+    except moves.MoveError as exc:
+        raise ToolError(str(exc), code="not_allowed") from None
+    return Done(
+        {"note_id": str(nid), "project_id": str(to), "moved_from": str(from_id)},
+        "note_moved",
+        {"note_id": str(nid), "from_project_id": str(from_id)},
+    )
+
+
+@_undoes("note_moved")
+async def _undo_move_note(db: Database, s: CurrentSession, u: dict[str, Any]) -> None:
+    await moves.move_note(db, s, uuid.UUID(u["note_id"]), uuid.UUID(u["from_project_id"]), ip=IP)
 
 
 # ---------------------------------------------------------------- lists and items
