@@ -66,6 +66,9 @@ MATRIX: dict[tuple[str, str], str] = {
     # Widening a connection needs step-up; that is checked in the service (tests/db/test_ai).
     ("PATCH", "/api/v1/ai/connections/{grant_id}"): "verified",
     ("DELETE", "/api/v1/ai/connections/{grant_id}"): "verified",
+    # Turning the "No rate limit" switch on needs step-up, checked in the service
+    # (tests/db/test_ai_rate_limit).
+    ("PUT", "/api/v1/ai/connections/{grant_id}/rate-limit"): "verified",
     ("GET", "/api/v1/ai/suggestions"): "verified",
     ("POST", "/api/v1/ai/suggestions/{suggestion_id}/approve"): "verified",
     ("POST", "/api/v1/ai/suggestions/{suggestion_id}/decline"): "verified",
@@ -349,6 +352,7 @@ BODIES: dict[tuple[str, str], object] = {
     ("PUT", "/api/v1/projects/{project_id}/folder"): {"folder_id": None},
     ("POST", "/api/v1/oauth/requests/{request_id}/approve"): {"scope": "read"},
     ("PATCH", "/api/v1/ai/connections/{grant_id}"): {"scope": "read", "write_mode": "approve"},
+    ("PUT", "/api/v1/ai/connections/{grant_id}/rate-limit"): {"hours": 0},
     ("POST", "/api/v1/keys"): {"kind": "sync", "label": "Matrix"},
     ("PUT", "/api/v1/keys/feed-details"): {"details": False},
     ("PUT", "/api/v1/lists/{list_id}/sync"): {"reminders_name": None},
@@ -483,6 +487,7 @@ APP_WEB_ONLY: set[tuple[str, str]] = {
     ("GET", "/api/v1/ai/connections"),
     ("PATCH", "/api/v1/ai/connections/{grant_id}"),
     ("DELETE", "/api/v1/ai/connections/{grant_id}"),
+    ("PUT", "/api/v1/ai/connections/{grant_id}/rate-limit"),
     ("GET", "/api/v1/auth/sessions"),
     ("DELETE", "/api/v1/auth/sessions/{session_id}"),
     ("POST", "/api/v1/auth/sessions/revoke-others"),

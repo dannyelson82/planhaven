@@ -45,6 +45,10 @@ OAUTH_REGISTER_IP = Limit("oauth-register-ip", capacity=10, per_second=1 / 360)
 OAUTH_TOKEN_IP = Limit("oauth-token-ip", capacity=30, per_second=1 / 10)
 MCP_GRANT = Limit("mcp-grant", capacity=120, per_second=1)
 MCP_WRITE_GRANT = Limit("mcp-write-grant", capacity=30, per_second=1 / 10)
+# The "No rate limit" developer switch on a connection (maintainer, 2026-12-11) swaps in these:
+# a hard ceiling about ten times the normal limits, which no setting removes.
+MCP_GRANT_UNLIMITED = Limit("mcp-grant-unlimited", capacity=1200, per_second=10)
+MCP_WRITE_GRANT_UNLIMITED = Limit("mcp-write-grant-unlimited", capacity=300, per_second=1)
 # The token endpoint per client, and refreshes per token family (ADR 0021): an app refreshes
 # about once an hour; anything much faster is a stolen token being hammered.
 OAUTH_TOKEN_CLIENT = Limit("oauth-token-client", capacity=60, per_second=1 / 5)

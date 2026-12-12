@@ -20,8 +20,10 @@ apps" list to sign devices out.
 import base64
 import hashlib
 import hmac
+import json
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode, urlsplit
 
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -535,6 +537,37 @@ async def change(
             session.principal, authz.Action.AI_CONNECT if widening else authz.Action.AI_MANAGE
         )
         await store.update_grant(conn, grant_id, scope=scope, write_mode=write_mode)
+
+
+UNLIMITED_HOURS = (1, 24)
+
+
+async def set_rate_limit(
+    db: Database, session: CurrentSession, grant_id: uuid.UUID, *, hours: int, ip: str | None
+) -> datetime | None:
+    """The "No rate limit" developer switch: on for 1 or 24 hours (then it turns itself off), or
+    off (hours=0). Turning it on widens the connection, so it needs a fresh second factor, like
+    connecting. The limits never go past the ceiling in services/limits.py."""
+    authz.require(session.principal, authz.Action.AI_MANAGE)
+    if hours != 0 and hours not in UNLIMITED_HOURS:
+        raise authz.ForbiddenError("Unknown choice.")
+    await _own_grant(db, session, grant_id)
+    if hours:
+        authz.require(session.principal, authz.Action.AI_CONNECT)
+    until = datetime.now(UTC) + timedelta(hours=hours) if hours else None
+    async with db.user_transaction(session.user.id) as conn:
+        if not await store.set_unlimited(conn, grant_id, until):
+            raise authz.NotFoundError("Not found.")
+        await audit.record_audit(
+            conn,
+            action="oauth.unlimited_on" if hours else "oauth.unlimited_off",
+            actor_user_id=session.user.id,
+            ip=ip,
+            resource_type="oauth_grant",
+            resource_id=grant_id,
+            details=json.dumps({"hours": hours}),
+        )
+    return until
 
 
 async def disconnect(

@@ -147,6 +147,7 @@ class GrantRow:
     revoked_at: datetime | None
     device_name: str | None = None
     last_ip: str | None = None
+    unlimited_until: datetime | None = None  # the "No rate limit" switch, while in the future
 
 
 async def create_grant(
@@ -188,7 +189,7 @@ async def grants_of(
         text(
             """
             SELECT g.id, g.user_id, g.client_id, c.client_name, g.scope, g.write_mode,
-                   g.created_at, g.last_used_at, g.revoked_at, g.device_name,
+                   g.created_at, g.last_used_at, g.revoked_at, g.device_name, g.unlimited_until,
                    host(g.last_ip) AS last_ip
             FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id
             WHERE g.user_id = :u AND g.revoked_at IS NULL AND (g.scope = 'app') = :apps
@@ -219,7 +220,7 @@ async def grant(conn: AsyncConnection, grant_id: uuid.UUID) -> GrantRow | None:
             text(
                 """
                 SELECT g.id, g.user_id, g.client_id, c.client_name, g.scope, g.write_mode,
-                       g.created_at, g.last_used_at, g.revoked_at, g.device_name,
+                       g.created_at, g.last_used_at, g.revoked_at, g.device_name, g.unlimited_until,
                        host(g.last_ip) AS last_ip
                 FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id
                 WHERE g.id = :i
@@ -240,6 +241,17 @@ async def update_grant(
             WHERE id = :i AND revoked_at IS NULL
         """),
         {"i": grant_id, "s": scope, "m": write_mode},
+    )
+    return result.rowcount == 1
+
+
+async def set_unlimited(conn: AsyncConnection, grant_id: uuid.UUID, until: datetime | None) -> bool:
+    result = await conn.execute(
+        text("""
+            UPDATE oauth_grants SET unlimited_until = :t
+            WHERE id = :i AND revoked_at IS NULL AND scope <> 'app'
+        """),
+        {"i": grant_id, "t": until},
     )
     return result.rowcount == 1
 

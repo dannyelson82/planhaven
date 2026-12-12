@@ -1660,4 +1660,125 @@ async def _undo_delete(db: Database, s: CurrentSession, u: dict[str, Any]) -> No
         ) from None
 
 
+# ---------------------------------------------------------------- bulk (one change, one undo)
+# Many deletes or completions in a row hit the rate limit (maintainer, 2026-11-25); these do up
+# to BULK_MAX in one call, each still checked as if done one by one.
+
+BULK_MAX = 50
+
+
+def _bulk_ids(args: dict[str, Any], name: str) -> list[Any]:
+    raw = args.get(name)
+    if not isinstance(raw, list) or not 1 <= len(raw) <= BULK_MAX:
+        raise ToolError(f"'{name}' is a list of 1 to {BULK_MAX}.", field=name)
+    return raw
+
+
+def _one_project(ids: list[uuid.UUID | None]) -> uuid.UUID | None:
+    return ids[0] if len(set(ids)) == 1 else None
+
+
+@_plans("planhaven_delete_many")
+async def _plan_delete_many(db: Database, s: CurrentSession, args: dict[str, Any]) -> Plan:
+    items, seen, whats, projects = [], set(), [], []
+    for raw in _bulk_ids(args, "items"):
+        if not isinstance(raw, dict):
+            raise ToolError("Each item has a 'kind' and an 'id'.", field="items")
+        kind = choice_arg(raw, "kind", DELETABLE)
+        item_id = id_arg(raw, "id")
+        if item_id in seen:
+            continue
+        seen.add(item_id)
+        what, project_id, _ = await _describe(db, s, kind, item_id)
+        items.append({"kind": kind, "id": str(item_id)})
+        whats.append(what)
+        projects.append(project_id)
+    n = len(items)
+    return Plan(
+        "planhaven_delete_many",
+        _one_project(projects),
+        {"items": items},
+        f"Delete {n} thing{'s' if n != 1 else ''} (to the Trash): {names(whats)}",
+    )
+
+
+@_applies("planhaven_delete_many")
+async def _delete_many(db: Database, s: CurrentSession, p: Plan, client: str) -> Done:
+    done, gone = [], []
+    for item in p.arguments["items"]:
+        kind, item_id = item["kind"], uuid.UUID(item["id"])
+        try:
+            _, _, keep = await _describe(db, s, kind, item_id)  # checked again, as of now
+            await _DELETE[kind](db, s, item_id)
+        except authz.NotFoundError:  # e.g. a task in a project deleted earlier in this call
+            gone.append(item)
+            continue
+        done.append({"kind": kind, "id": str(item_id), **keep})
+    if not done:
+        raise authz.NotFoundError("Not found.")
+    result = {
+        "deleted": [{"kind": d["kind"], "id": d["id"]} for d in done],
+        **({"already_gone": gone} if gone else {}),
+    }
+    return Done(result, "deleted_many", {"items": done})
+
+
+@_undoes("deleted_many")
+async def _undo_delete_many(db: Database, s: CurrentSession, u: dict[str, Any]) -> None:
+    restored = 0
+    for item in reversed(u["items"]):  # a project before what was in it
+        with contextlib.suppress(CannotUndoError):
+            await _undo_delete(db, s, item)
+            restored += 1
+    if not restored:
+        raise CannotUndoError(
+            "None of it can be brought back any more: it was restored, or removed for good.",
+            code="cannot_undo",
+        )
+
+
+@_plans("planhaven_complete_tasks")
+async def _plan_complete_tasks(db: Database, s: CurrentSession, args: dict[str, Any]) -> Plan:
+    ids: list[str] = []
+    titles, projects = [], []
+    for raw in _bulk_ids(args, "task_ids"):
+        tid = id_arg({"task_id": raw}, "task_id")
+        if str(tid) in ids:
+            continue
+        task = await _task(db, s, tid)
+        p = await editable(db, s, task.project_id)
+        ids.append(str(tid))
+        titles.append(f"“{task.title}”")
+        projects.append(p.id)
+    n = len(ids)
+    return Plan(
+        "planhaven_complete_tasks",
+        _one_project(projects),
+        {"task_ids": ids},
+        f"Mark {n} task{'s' if n != 1 else ''} done: {names(titles)}",
+    )
+
+
+@_applies("planhaven_complete_tasks")
+async def _complete_tasks(db: Database, s: CurrentSession, p: Plan, client: str) -> Done:
+    newly = []
+    for raw in p.arguments["task_ids"]:
+        tid = uuid.UUID(raw)
+        task = await _task(db, s, tid)
+        await editable(db, s, task.project_id)
+        if task.done_at is None:
+            await _set_task(db, s, tid, {"done": True})
+            newly.append(raw)
+    # Undo reopens only the ones this call finished.
+    return Done(
+        {"task_ids": p.arguments["task_ids"], "done": True}, "tasks_completed", {"task_ids": newly}
+    )
+
+
+@_undoes("tasks_completed")
+async def _undo_complete_tasks(db: Database, s: CurrentSession, u: dict[str, Any]) -> None:
+    for raw in u["task_ids"]:
+        await _quietly(_set_task(db, s, uuid.UUID(raw), {"done": False}))
+
+
 WRITE_TOOLS = tuple(PLANNERS)

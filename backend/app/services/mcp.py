@@ -11,9 +11,11 @@ arguments or any project content (SECURITY.md §7.12).
 import json
 import logging
 import time
+from datetime import UTC, datetime
 from typing import Any
 
 from app import authz
+from app.db.oauth import GrantRow
 from app.services import ai_tools, ai_writes, limits
 from app.services.oauth import Connection
 
@@ -291,6 +293,21 @@ TOOLS: list[dict[str, Any]] = [
         {**_WRITE, "idempotentHint": True},
     ),
     _tool(
+        "planhaven_complete_tasks",
+        "Complete several tasks",
+        "Mark up to 50 tasks done in one call (one change, one undo).",
+        _schema(
+            ["task_ids"],
+            task_ids={
+                "type": "array",
+                "minItems": 1,
+                "maxItems": ai_writes.BULK_MAX,
+                "items": _ID,
+            },
+        ),
+        {**_WRITE, "idempotentHint": True},
+    ),
+    _tool(
         "planhaven_move_task",
         "Move a task to another project",
         "Move a task to another project (both must be editable). It keeps its id, notes, due "
@@ -523,6 +540,31 @@ TOOLS: list[dict[str, Any]] = [
         ),
         _DESTRUCTIVE,
     ),
+    _tool(
+        "planhaven_delete_many",
+        "Delete several things",
+        "Move up to 50 things to PlanHaven's Trash in one call (one change, one undo), as "
+        "planhaven_delete does each. Use it instead of many planhaven_delete calls. Ask the "
+        "person first unless they asked for it.",
+        _schema(
+            ["items"],
+            items={
+                "type": "array",
+                "minItems": 1,
+                "maxItems": ai_writes.BULK_MAX,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {"type": "string", "enum": list(ai_writes.DELETABLE)},
+                        "id": _ID,
+                    },
+                    "required": ["kind", "id"],
+                    "additionalProperties": False,
+                },
+            },
+        ),
+        _DESTRUCTIVE,
+    ),
 ]
 # Our own copy of each name: what gets logged never comes from the request.
 _TOOL_NAMES: dict[str, str] = {t["name"]: t["name"] for t in TOOLS}
@@ -532,7 +574,8 @@ _HINTS = {
     "forbidden": "The person's role doesn't allow this; they can do it in PlanHaven.",
     "conflict": "Read the thing again (planhaven_get_project) and retry.",
     "read_only": "Ask the person to allow changes in PlanHaven: Account, Connected AI apps.",
-    "rate_limited": "Too many calls; wait a minute before trying again.",
+    "rate_limited": "Too many calls; wait a minute before trying again. For many deletes or "
+    "completions, use planhaven_delete_many or planhaven_complete_tasks.",
     "unknown_tool": "Call tools/list for the tools this connection has.",
     "step_up": "The person has to approve this in PlanHaven.",
     "not_allowed": "This can't be done to this item (the message says why); don't retry it.",
@@ -635,10 +678,7 @@ def _connection_info(connection: Connection, version: str) -> dict[str, Any]:
             else None
         ),
         "tools": [t["name"] for t in _tools_for(connection)],
-        "rate_limits": {
-            "calls": f"{limits.MCP_GRANT.capacity:g} at once, then 1 a second",
-            "changes": f"{limits.MCP_WRITE_GRANT.capacity:g} at once, then 1 every 10 seconds",
-        },
+        "rate_limits": _rate_limits(grant),
         "never": [
             "see projects marked Local AI only",
             "make share links, or change owners or the person's own access",
@@ -650,18 +690,52 @@ def _connection_info(connection: Connection, version: str) -> dict[str, Any]:
     }
 
 
+def _rate(limit: limits.Limit) -> str:
+    every = 1 / limit.per_second
+    pace = (
+        f"{limit.per_second:g} a second"
+        if every < 1
+        else ("1 a second" if every == 1 else f"1 every {every:g} seconds")
+    )
+    return f"{limit.capacity:g} at once, then {pace}"
+
+
+def _rate_limits(grant: GrantRow) -> dict[str, Any]:
+    calls, changes = _limits(grant)
+    out: dict[str, Any] = {"calls": _rate(calls), "changes": _rate(changes)}
+    if _unlimited(grant) and grant.unlimited_until is not None:
+        out["raised_until"] = grant.unlimited_until.isoformat()
+        out["note"] = (
+            "The person turned on No rate limit for testing; a ceiling still applies and it "
+            "turns itself off at raised_until."
+        )
+    out["bulk_tools"] = "planhaven_delete_many and planhaven_complete_tasks do up to 50 at once."
+    return out
+
+
+def _unlimited(grant: GrantRow) -> bool:
+    """The person's "No rate limit" developer switch is on (until it runs out)."""
+    return grant.unlimited_until is not None and grant.unlimited_until > datetime.now(UTC)
+
+
+def _limits(grant: GrantRow) -> tuple[limits.Limit, limits.Limit]:
+    """(calls, changes) for this connection: the normal ones, or the ceiling while the switch
+    is on."""
+    if _unlimited(grant):
+        return limits.MCP_GRANT_UNLIMITED, limits.MCP_WRITE_GRANT_UNLIMITED
+    return limits.MCP_GRANT, limits.MCP_WRITE_GRANT
+
+
 async def _call(
     db: Any, connection: Connection, name: str, args: dict[str, Any], *, version: str
 ) -> tuple[dict[str, Any], str]:
     """A tool's result and its outcome code (for the log)."""
     grant = connection.grant
     principal = connection.principal
+    calls, changes = _limits(grant)
     try:
         await limits.check(
-            db,
-            [(limits.MCP_GRANT, limits.key(limits.MCP_GRANT, grant.id))],
-            ip=None,
-            user_id=grant.user_id,
+            db, [(calls, limits.key(calls, grant.id))], ip=None, user_id=grant.user_id
         )
         session = await ai_tools.acting_session(db, grant.user_id, grant.id)
         if name not in ai_tools.WRITE_TOOLS:
@@ -676,10 +750,7 @@ async def _call(
                 code="read_only",
             ) from None
         await limits.check(
-            db,
-            [(limits.MCP_WRITE_GRANT, limits.key(limits.MCP_WRITE_GRANT, grant.id))],
-            ip=None,
-            user_id=grant.user_id,
+            db, [(changes, limits.key(changes, grant.id))], ip=None, user_id=grant.user_id
         )
         plan = await ai_tools.plan(db, session, name, args)
         if grant.write_mode == "approve":

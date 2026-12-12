@@ -145,6 +145,7 @@ Organized by STRIDE category. Details for each control are in §7.
 | Stolen iPhone app token or lost phone | Spoofing / Elevation | Access tokens 1 hour, refresh tokens rotated with reuse revocation and ended after 90 days unused; account security, AI connections, keys and share links refused with an app token; never a recent second factor; Signed-in apps list with Sign out; password change or "sign out all other devices" ends every app (§7.19) |
 | Another app on the phone claiming the iPhone app's redirect scheme | Spoofing | PKCE S256 (the verifier never leaves the app), ephemeral browser session, single-use 2-minute codes; the scheme is accepted only for the built-in client (§7.19, RFC 8252 §8.1) |
 | Change feed leaking another person's or a former member's data | Info disclosure | Entries hold no content and are limited to scopes the person belongs to now; items are read as the person (RLS); deletes name only the id; losing access is an `access_lost` entry, after which nothing from that scope is returned; tested (§7.19, A§13.6) |
+| "No rate limit" left on, or turned on by someone at an unlocked computer | Denial of service / Tampering | Per connection, set only by its owner on the web; turning it on needs a fresh second factor and is audited; it turns itself off after 1 or 24 hours; a hard ceiling (about 10× the normal limits) always applies; shown on the connection; OAuth token and registration limits unchanged (§7.18) |
 | App token used where only AI apps' tokens (or the reverse) belong | Elevation | Separate audiences and prefixes (`/api/v1` vs `/mcp`), checked on every request (§7.19) |
 | Over-privileged AI connector | Elevation | Read vs. write scopes chosen at consent, per-client revocation, 2FA at consent (§7.3, §7.7) |
 | AI app tricked into sharing a project or trashing its content | Info disclosure / Tampering | Household members only (no share links), editor or viewer only, never the person's own access; the person added is notified; deletes only to the Trash; every change listed on the AI page with Undo; approve first by default (§7.4, §7.7, ADR 0020) |
@@ -347,7 +348,7 @@ Prompt injection can't be fully prevented, so the design limits what a hijacked 
   commercial providers; enforced in the provider layer.
 - **Audit and undo.** Every AI-originated write is recorded with the app's name and can be
   undone from the AI page (§7.18).
-- **Rate limits** per OAuth client on write tools.
+- **Rate limits** per connection on tool calls and write tools (§7.18).
 - **AI changes follow the assistant rules (ADR 0012).** Local and commercial models act only
   through assistant tools that run as the signed-in user (`authz.require` + RLS), never with
   more rights. No sharing, account or admin tools; MCP deletes only to the Trash (ADR 0020). Every change is attributed and
@@ -417,7 +418,8 @@ Cross-Origin-Resource-Policy: same-origin
   start without `TRUSTED_PROXIES` and an `https` `BASE_URL`.
 - Rate limits (token bucket, stored in PostgreSQL/in-memory):
   login and 2FA per IP and per account; invite and OAuth registration per IP; the OAuth token
-  endpoint per IP and per client, refreshes per token family; MCP write tools per client; sync
+  endpoint per IP and per client, refreshes per token family; MCP calls and writes per
+  connection (raised to a ceiling while its "No rate limit" switch is on, §7.18); sync
   per token; live-update tickets per app sign-in; uploads per user; AI questions per user.
 - Lockout on failed logins: token buckets per IP (20, then 1 per 30 s), per account per IP (5,
   then 1 per minute; reset on success) and per account across all IPs (50, then 1 per minute),
@@ -613,7 +615,12 @@ Cross-Origin-Resource-Policy: same-origin
   household members as editors or viewers only, never owners or the person's own access; no
   share-link, permanent-delete, Trash, account, admin or file-download tools. Output labels
   project text as the person's content, not instructions. Write tools are refused on a
-  read-only connection; rate limited per connection (all calls, and writes separately).
+  read-only connection; rate limited per connection (all calls, and writes separately). Bulk
+  tools delete or complete up to 50 things in one call (one change, one undo), each still
+  checked one by one. A per-connection **"No rate limit"** developer switch (owner only, on the
+  web; turning it on needs a fresh second factor; audited as `oauth.unlimited_on` / `_off`)
+  raises both limits to a hard ceiling about ten times the normal ones for 1 or 24 hours,
+  then turns itself off; OAuth token and registration limits never change.
 - **Approve first / undo:** suggestions are stored and re-checked as of approval time (a change
   that's no longer allowed fails safely); applied changes are recorded with the app's name and
   undone as the person. Approving or undoing a sharing change asks for the person's fresh second
@@ -701,7 +708,9 @@ A release may be tagged only when all of the following hold:
 - [ ] Security headers and CSP present on all responses (automated test).
 - [ ] `PUBLIC_MODE` refuses insecure configuration (automated test).
 - [ ] No secrets, tokens, or content in logs (redaction tests).
-- [ ] Rate limits active on auth, OAuth, sync, and upload endpoints (automated tests).
+- [ ] Rate limits active on auth, OAuth, sync, upload and MCP endpoints (automated tests); an AI
+      connection's "No rate limit" switch keeps the hard ceiling, needs step-up and turns
+      itself off (tests/db/test_ai_rate_limit).
 - [ ] Image runs as non-root with the documented capability set; Trivy clean of criticals.
 - [ ] Image signed, SBOM attached, provenance published.
 - [ ] Backup and restore smoke test passes.

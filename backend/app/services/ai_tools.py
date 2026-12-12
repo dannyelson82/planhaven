@@ -270,6 +270,10 @@ RECENT_HINT = (
 
 def _ids(undo: dict[str, Any]) -> dict[str, Any]:
     """The ids an undo record names (what the change made or touched)."""
+    if isinstance(undo.get("items"), list):  # a bulk delete: what each one was
+        return {"items": [{"kind": i.get("kind"), "id": i.get("id")} for i in undo["items"]]}
+    if undo.get("kind") and isinstance(undo.get("id"), str):  # a delete
+        return {"kind": undo["kind"], "id": undo["id"]}
     return {
         k: v
         for k, v in undo.items()
