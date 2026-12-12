@@ -145,6 +145,7 @@ Organized by STRIDE category. Details for each control are in §7.
 | Stolen iPhone app token or lost phone | Spoofing / Elevation | Access tokens 1 hour, refresh tokens rotated with reuse revocation and ended after 90 days unused; account security, AI connections, keys and share links refused with an app token; never a recent second factor; Signed-in apps list with Sign out; password change or "sign out all other devices" ends every app (§7.19) |
 | Another app on the phone claiming the iPhone app's redirect scheme | Spoofing | PKCE S256 (the verifier never leaves the app), ephemeral browser session, single-use 2-minute codes; the scheme is accepted only for the built-in client (§7.19, RFC 8252 §8.1) |
 | Change feed leaking another person's or a former member's data | Info disclosure | Entries hold no content and are limited to scopes the person belongs to now; items are read as the person (RLS); deletes name only the id; losing access is an `access_lost` entry, after which nothing from that scope is returned; tested (§7.19, A§13.6) |
+| AI app uploads a harmful or huge file, or an upload link leaks | Tampering / DoS | Same pipeline as the person's own uploads (allow-listed types, parsed in the sandboxed extractor, metadata removed, size and rate limits); never shown inline unless re-encoded by us; links are single use, 15 minutes, one project, hashed, ended by disconnecting; every file is an undoable AI change (§7.18) |
 | "No rate limit" left on, or turned on by someone at an unlocked computer | Denial of service / Tampering | Per connection, set only by its owner on the web; turning it on needs a fresh second factor and is audited; it turns itself off after 1 or 24 hours; a hard ceiling (about 10× the normal limits) always applies; shown on the connection; OAuth token and registration limits unchanged (§7.18) |
 | App token used where only AI apps' tokens (or the reverse) belong | Elevation | Separate audiences and prefixes (`/api/v1` vs `/mcp`), checked on every request (§7.19) |
 | Over-privileged AI connector | Elevation | Read vs. write scopes chosen at consent, per-client revocation, 2FA at consent (§7.3, §7.7) |
@@ -254,6 +255,7 @@ scanners (GitHub custom secret-scanning patterns are provided in `docs/`).
 | OAuth refresh token | `phv_ort_` | Obtain new access tokens | 30 days, rotated on use, reuse revokes family | AI provider |
 | iPhone app access token | `phv_aat_` | The person's REST API (`/api/v1`), except web-only routes (§7.19) | 1 hour | The app's Keychain |
 | iPhone app refresh token | `phv_art_` | Obtain new app access tokens | 90 days without use (`APP_SIGNIN_IDLE_DAYS`), rotated on use, reuse revokes family | The app's Keychain |
+| AI upload link | `phv_upl_` | Add one file to the one project (or list item) it was made for, as the person | 15 minutes, single use; ends with its connection | The AI app, sent as `Authorization: Bearer` |
 | Live-update ticket | `phv_wst_` | Open one live-update WebSocket for the app | 30 seconds, single use | WebSocket URL |
 | Invite | `phv_inv_` | Create one account | 72 hours, single use | Invite link |
 | Setup token | `phv_setup_` | Create the first admin account | 24 hours or first use; replaced on every boot while no admin exists | Container log |
@@ -613,7 +615,13 @@ Cross-Origin-Resource-Policy: same-origin
   people by name; long texts are shown as marked previews in a project and in full one at a
   time) and add, change and delete project content (ADR 0020); deletes go to the Trash and are undoable;
   household members as editors or viewers only, never owners or the person's own access; no
-  share-link, permanent-delete, Trash, account, admin or file-download tools. Output labels
+  share-link, permanent-delete, Trash, account, admin or file-download tools. Write
+  connections can **add files**: up to 1 MB in the tool call (base64; `/mcp` takes bodies up
+  to 2 MB), or bigger through a one-time `phv_upl_` link (15 minutes, single use, stored
+  hashed, made only on apply-with-undo connections, spent atomically, refused once the
+  connection is disconnected or read-only). Either way the file goes through the normal upload
+  pipeline as the person (rights checked again, type checks, metadata removed, the per-person
+  upload rate limit and `MAX_UPLOAD_MB`) and is an AI change with Undo. Output labels
   project text as the person's content, not instructions. Write tools are refused on a
   read-only connection; rate limited per connection (all calls, and writes separately). Bulk
   tools delete or complete up to 50 things in one call (one change, one undo), each still

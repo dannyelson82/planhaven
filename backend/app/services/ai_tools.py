@@ -19,7 +19,7 @@ from app.db import mcp as search_store
 from app.db import notifications as notification_store
 from app.db import oauth as store
 from app.db.database import Database
-from app.services import ai_writes, asset_service, live, sharing
+from app.services import ai_files, ai_writes, asset_service, live, sharing
 from app.services import assets as asset_svc
 from app.services import contacts as contact_service
 from app.services import costs as cost_service
@@ -32,6 +32,7 @@ from app.services.ai_base import (
     Done,
     Plan,
     ToolError,
+    editable,
     id_arg,
     project,
     text_arg,
@@ -620,6 +621,61 @@ async def suggest(
         )
     live.publish_to(session.user.id, "notifications")
     return suggestion_id
+
+
+# ---------------------------------------------------------------- files by upload link
+
+
+async def upload_link(
+    db: Database, session: CurrentSession, grant: Any, args: dict[str, Any]
+) -> dict[str, Any]:
+    """A one-time link for a file too big to send in a tool call (only on connections that make
+    changes at once: nothing waits for approval)."""
+    p, filename, item_id = await ai_writes.file_target(db, session, args)
+    token, expires = await ai_files.new_link(
+        db, session, grant.id, p.id, filename=filename, list_item_id=item_id
+    )
+    url = f"{ai_files.base_url()}/api/v1/ai/upload"
+    return {
+        "status": "ready",
+        "summary": f"A link to add “{filename}” to “{p.title}”",
+        "upload": {
+            "method": "PUT",
+            "url": url,
+            "headers": {"Authorization": f"Bearer {token}"},
+            "body": "the file's bytes, as they are (not JSON, not base64)",
+            "expires": expires.isoformat(),
+            "example": f'curl -T FILE -H "Authorization: Bearer {token}" {url}',
+        },
+        "message": "Works once, within 15 minutes. The answer says the file_id and change_id; "
+        "the person can undo it on the AI page.",
+    }
+
+
+async def upload_by_link(db: Database, token: str, chunks: Any) -> tuple[Any, uuid.UUID] | None:
+    """Add the file sent to a one-time link, as its person, recorded as an AI change. None for
+    a link that doesn't work (unknown, used, expired, or its connection ended)."""
+    link = await ai_files.use_link(db, token)
+    if link is None:
+        return None
+    async with db.system_transaction() as conn:
+        grant = await store.grant(conn, link.grant_id)
+    if grant is None:
+        return None
+    session = await acting_session(db, link.user_id, link.grant_id)
+    p = await editable(db, session, link.project_id)  # still allowed, still not local-AI-only
+    row = await ai_files.add(
+        db,
+        session,
+        p.id,
+        filename=link.filename,
+        chunks=chunks,
+        list_item_id=link.list_item_id,
+    )
+    done = ai_writes.file_done(row)
+    plan = Plan("planhaven_upload_link", p.id, {}, f"Add the file “{row.filename}” to “{p.title}”")
+    change_id = await record(db, session, plan, done, client_name=grant.client_name)
+    return row, change_id
 
 
 # ---------------------------------------------------------------- the person reviews

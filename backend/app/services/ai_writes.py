@@ -19,7 +19,7 @@ from typing import Any
 from app import authz
 from app.db import projects as project_store
 from app.db.database import Database
-from app.services import asset_service, moves, sharing, trash
+from app.services import ai_files, asset_service, moves, sharing, trash
 from app.services import assets as asset_svc
 from app.services import attachments as attachment_service
 from app.services import contacts as contact_service
@@ -1658,6 +1658,76 @@ async def _undo_delete(db: Database, s: CurrentSession, u: dict[str, Any]) -> No
             "It can't be brought back any more: it was already restored, or removed for good.",
             code="cannot_undo",
         ) from None
+
+
+# ---------------------------------------------------------------- files
+
+
+async def file_target(
+    db: Database, s: CurrentSession, args: dict[str, Any]
+) -> tuple[Any, str, uuid.UUID | None]:
+    """Where an AI app may add a file: (an editable project, the file name, a list item of it)."""
+    pid = id_arg(args, "project_id")
+    p = await editable(db, s, pid)
+    filename = text_arg(args, "filename", 255).strip()
+    if not filename or "/" in filename or "\\" in filename:
+        raise ToolError("'filename' is a file name like photo.jpg.", field="filename")
+    item_id = id_arg(args, "list_item_id") if args.get("list_item_id") else None
+    if item_id is not None:
+        _, lst = await _item(db, s, item_id)
+        if lst.project_id != pid:
+            raise ToolError("That list item isn't in this project.", field="list_item_id")
+    return p, filename, item_id
+
+
+@_plans("planhaven_add_file")
+async def _plan_add_file(db: Database, s: CurrentSession, args: dict[str, Any]) -> Plan:
+    p, filename, item_id = await file_target(db, s, args)
+    data = ai_files.decode(args.get("content_base64"))
+    return Plan(
+        "planhaven_add_file",
+        p.id,
+        {
+            "project_id": str(p.id),
+            "filename": filename,
+            "list_item_id": str(item_id) if item_id else None,
+            "content_base64": args["content_base64"],
+        },
+        f"Add the file “{filename}” ({_size(len(data))}) to “{p.title}”",
+    )
+
+
+def _size(n: int) -> str:
+    return f"{n / 1024 / 1024:.1f} MB" if n >= 1024 * 1024 else f"{max(1, round(n / 1024))} KB"
+
+
+def file_done(row: Any) -> Done:
+    return Done(
+        {"file_id": str(row.id), "filename": row.filename, "kind": row.kind},
+        "file_added",
+        {"file_id": str(row.id)},
+    )
+
+
+@_applies("planhaven_add_file")
+async def _add_file(db: Database, s: CurrentSession, p: Plan, client: str) -> Done:
+    a = p.arguments
+    pid = uuid.UUID(a["project_id"])
+    await editable(db, s, pid)
+    row = await ai_files.add_inline(
+        db,
+        s,
+        pid,
+        filename=a["filename"],
+        data=ai_files.decode(a["content_base64"]),
+        list_item_id=uuid.UUID(a["list_item_id"]) if a["list_item_id"] else None,
+    )
+    return file_done(row)
+
+
+@_undoes("file_added")
+async def _undo_add_file(db: Database, s: CurrentSession, u: dict[str, Any]) -> None:
+    await _quietly(attachment_service.delete_attachment(db, s, uuid.UUID(u["file_id"]), IP))
 
 
 # ---------------------------------------------------------------- bulk (one change, one undo)

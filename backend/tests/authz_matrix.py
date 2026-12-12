@@ -11,6 +11,7 @@ Classes:
 - share         a share-link guest (ADR 0015): only their link session counts; accounts get 401
 - sync          a sync key only (accounts get 401)
 - mcp           an AI app's access token only (ADR 0019; accounts get 401)
+- upload        an AI app's one-time upload link token only (accounts get 401)
 - app_only      the iPhone app's access token only (ADR 0021; browser sessions get 403)
 
 The iPhone app's token (ADR 0021) is a column of its own: see `app_expect`. It works wherever a
@@ -35,6 +36,8 @@ MATRIX: dict[tuple[str, str], str] = {
     # Reminders sync: a sync key only (accounts get 401).
     ("GET", "/api/v1/sync/pull"): "sync",
     ("POST", "/api/v1/sync/push"): "sync",
+    # A file sent to an AI app's one-time upload link: its token only (accounts get 401).
+    ("PUT", "/api/v1/ai/upload"): "upload",
     # AI apps (ADR 0019): discovery and OAuth are public (no cookies are read); /mcp takes
     # an access token only.
     ("GET", "/.well-known/oauth-authorization-server"): "public",
@@ -429,6 +432,7 @@ EXPECT: dict[str, dict[str, object]] = {
     "share": {p: 401 for p in ("anon", "partial", "stale", "fresh", "admin_stale", "admin_fresh")},
     "sync": {p: 401 for p in ("anon", "partial", "stale", "fresh", "admin_stale", "admin_fresh")},
     "mcp": {p: 401 for p in ("anon", "partial", "stale", "fresh", "admin_stale", "admin_fresh")},
+    "upload": {p: 401 for p in ("anon", "partial", "stale", "fresh", "admin_stale", "admin_fresh")},
     "app_only": {
         "anon": 401,
         "partial": 403,
@@ -459,6 +463,7 @@ GUARDS: dict[str, set[str]] = {
     "share": {"require_share_session"},
     "sync": {"require_sync_key"},
     "mcp": {"require_mcp_token"},
+    "upload": {"require_upload_token"},
     "app_only": {"require_verified_session"},
 }
 SESSION_GUARDS = {
@@ -468,6 +473,7 @@ SESSION_GUARDS = {
     "require_share_session",
     "require_sync_key",
     "require_mcp_token",
+    "require_upload_token",
 }
 
 
@@ -512,7 +518,7 @@ def app_expect(method: str, path: str) -> int | str:
         return 403 if method in UNSAFE else "ok"
     if cls == "share":
         return 403 if method in UNSAFE else 401
-    if cls in ("sync", "mcp"):
+    if cls in ("sync", "mcp", "upload"):
         return 401
     if cls == "verified":
         return 403 if (method, path) in APP_WEB_ONLY else "ok"

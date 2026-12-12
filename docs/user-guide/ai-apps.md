@@ -35,8 +35,15 @@ Long notes and task notes are read in full: when the app looks at a whole projec
 the start of each long text, then opens the ones it needs. Notes and task notes it writes can be
 as long as the ones you write.
 
+An app that may make changes can also **add files** to a project or to a list item, such as a
+manual it found or a photo you gave it. Small files (up to 1 MB) come with the request; for
+bigger ones it gets a one-time link that works for 15 minutes. Files go through the same checks
+as yours (photos lose their location), and each one is on the AI page with **Undo**. If the app
+only suggests changes, small files wait for your approval like everything else, and big ones
+can't be sent.
+
 An AI app can never make share links, change who owns something, change your own access, change
-your account or security settings, empty the Trash, or upload or download files.
+your account or security settings, empty the Trash, or download files.
 
 ## Connect Claude
 

@@ -196,14 +196,16 @@ async def _send_problem(send: Send, status: int, title: str) -> None:
 
 
 # File uploads (raw body): project attachments (POST), asset and contact photos (PUT), and
-# contact cards (POST /contacts/import), share-link guests' photos (POST /share/files) and chore
-# proof photos (PUT /submissions/{id}/photo).
+# contact cards (POST /contacts/import), share-link guests' photos (POST /share/files), chore
+# proof photos (PUT /submissions/{id}/photo) and AI apps' upload links (PUT /ai/upload).
 # Every other body gets the (small) JSON limit.
 _UPLOAD_PATH = re.compile(
     r"/api/v1/(projects/[0-9a-fA-F-]{36}/attachments"
     r"|(assets|contacts|submissions)/[0-9a-fA-F-]{36}/photo"
-    r"|contacts/import|share/files)"
+    r"|contacts/import|share/files|ai/upload)"
 )
+# AI apps send files up to 1 MB inside a tool call, in base64 (services/ai_files.py).
+MCP_MAX_BYTES = 2 * 1024 * 1024
 
 
 class BodySizeLimitMiddleware:
@@ -219,6 +221,8 @@ class BodySizeLimitMiddleware:
         # File uploads (raw body) get the MAX_UPLOAD_MB limit; everything else the JSON limit.
         if scope.get("method") in ("POST", "PUT") and _UPLOAD_PATH.fullmatch(scope.get("path", "")):
             return self.upload_max_bytes
+        if scope.get("method") == "POST" and scope.get("path") == "/mcp":
+            return max(self.max_bytes, MCP_MAX_BYTES)
         return self.max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:

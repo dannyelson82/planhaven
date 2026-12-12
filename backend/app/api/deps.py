@@ -31,6 +31,32 @@ def blobs(request: Request) -> Any:
     return request.app.state.blobs
 
 
+UPLOAD_REFUSED = (
+    "This upload link doesn't work: it was used, it expired, or the app was disconnected."
+)
+
+
+async def require_upload_token(request: Request) -> str:
+    """An AI app's one-time upload link token (`Authorization: Bearer phv_upl_...`), and nothing
+    else: no cookies, so no CSRF. The service spends it (once) and checks it fully."""
+    from app.services import ai_files as files
+
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    token = token.strip()
+    if scheme.lower() != "bearer" or not token.startswith(files.LINK_PREFIX) or len(token) > 120:
+        raise HTTPException(401, UPLOAD_REFUSED, headers={"WWW-Authenticate": "Bearer"})
+    return token
+
+
+def ai_files(request: Request) -> Any:
+    """What AI tools that add files need for this request: the file store, the upload limit and
+    where upload links point (a context manager)."""
+    from app.services import ai_files as files
+
+    s = settings(request)
+    return files.using(blobs(request), s.max_upload_mb * 1024 * 1024, str(s.base_url))
+
+
 def client_ip(request: Request) -> str | None:
     # Already resolved from trusted proxies by ProxyHeadersMiddleware; "testclient" etc. are
     # not addresses and are dropped.
